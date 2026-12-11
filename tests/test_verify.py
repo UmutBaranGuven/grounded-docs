@@ -119,6 +119,15 @@ def test_empty_answer() -> None:
     assert split_sentences("   ") == []
 
 
+def test_dotted_acronyms_do_not_split() -> None:
+    text = "The Act (P.L. 116-283) directed NIST [5]. It applies in the N.Y. office [1]."
+
+    assert [s.text for s in split_sentences(text)] == [
+        "The Act (P.L. 116-283) directed NIST [5].",
+        "It applies in the N.Y. office [1].",
+    ]
+
+
 # --- premise windows ---
 
 

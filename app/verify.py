@@ -47,6 +47,7 @@ _SENTENCE_END = re.compile(r"(?<=[.!?])\s+|(?<=[。！？])\s*")
 _DECIMAL = re.compile(r"(?<=\d)\.(?=\d)")
 _LIST_NUMBER = re.compile(r"^(\s*\d+)\.(\s)", re.MULTILINE)
 _INITIAL = re.compile(r"\b([A-Z])\.(?=\s*[A-Z])")  # "J. Smith", "A. B. Name"
+_ACRONYM = re.compile(r"(?<![\w.])((?:[A-Za-z]\.){2,})")  # "U.S.", "P.L. 116-283", "N.Y."
 _ABBREV = re.compile(
     r"(?<![\w.])(" + "|".join(re.escape(a) for a in _ABBREVIATIONS) + r")", re.IGNORECASE
 )
@@ -81,6 +82,7 @@ def split_sentences(answer: str) -> list[Sentence]:
     text = _DECIMAL.sub(_DOT, text)
     text = _LIST_NUMBER.sub(rf"\1{_DOT}\2", text)
     text = _ABBREV.sub(lambda m: m.group(1).replace(".", _DOT), text)  # before initials: "U.S."
+    text = _ACRONYM.sub(lambda m: m.group(1).replace(".", _DOT), text)
     text = _INITIAL.sub(rf"\1{_DOT}", text)
 
     sentences: list[Sentence] = []
