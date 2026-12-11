@@ -1,0 +1,13 @@
+# Streamlit settings for GroundedDocs.
+
+[browser]
+# Keep everything local: no usage statistics are sent to Streamlit.
+gatherUsageStats = false
+
+[server]
+# Match the API's MAX_UPLOAD_MB (default 25).
+maxUploadSize = 25
+
+[client]
+# Hide the "Deploy" button and developer menu entries.
+toolbarMode = "minimal"
