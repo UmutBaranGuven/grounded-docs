@@ -5,9 +5,9 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
 
 ## Phase 0 — Prerequisites (user does this by hand, once)
 
-- [ ] Install Docker Desktop, Git, Python 3.11+, `uv` (`pip install uv`), Ollama for Windows.
-- [ ] `ollama pull bge-m3` and `ollama pull qwen2.5:7b-instruct` (or the newer model chosen in PLAN.md §4).
-- [ ] Create an empty folder `grounded-docs`, put `PLAN.md` and `TODO.md` in it, open Claude Code there.
+- [x] Install Docker Desktop, Git, Python 3.11+, `uv` (`pip install uv`), Ollama for Windows.
+- [x] `ollama pull bge-m3` and `ollama pull qwen2.5:7b-instruct` (or the newer model chosen in PLAN.md §4).
+- [x] Create an empty folder `grounded-docs`, put `PLAN.md` and `TODO.md` in it, open Claude Code there.
 
 ## Phase 1 — Skeleton
 
