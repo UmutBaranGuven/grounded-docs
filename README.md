@@ -62,7 +62,7 @@ You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and
 [Ollama](https://ollama.com/download). Commands work the same in PowerShell and bash.
 
 ```powershell
-git clone https://github.com/<your-user>/grounded-docs.git
+git clone https://github.com/UmutBaranGuven/grounded-docs.git
 cd grounded-docs
 ollama pull qwen2.5:7b-instruct; ollama pull bge-m3
 docker compose up -d --build
