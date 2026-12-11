@@ -152,7 +152,7 @@ def hybrid(
     )
     ranked = [replace(by_id[chunk_id], rrf_score=score) for chunk_id, score in fused]
     if settings.use_reranker:
-        ranked = rerank(query, ranked[:n], settings)
+        ranked = rerank(query, ranked[: settings.rerank_candidates], settings)
     best_cosine = vector_hits[0].cosine if vector_hits else 0.0
     return RetrievalResult(chunks=ranked[:k], best_cosine=best_cosine or 0.0)
 

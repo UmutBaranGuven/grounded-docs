@@ -263,6 +263,33 @@ def test_hybrid_uses_reranker_when_enabled(monkeypatch: pytest.MonkeyPatch) -> N
     assert result.best_cosine == 0.9
 
 
+def test_reranker_sees_candidates_beyond_one_search_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With 2 candidates per search, fusion yields 4; all of them reach the reranker."""
+    seen: list[int] = []
+
+    class Recorder(FakeCrossEncoder):
+        def predict(self, pairs: list[tuple[str, str]]) -> list[float]:
+            seen.append(len(pairs))
+            return super().predict(pairs)
+
+    monkeypatch.setattr("app.retrieve._load_reranker", lambda name: Recorder())
+    vec = [_chunk(1, cosine=0.9), _chunk(2, cosine=0.8)]
+    kw = [RetrievedChunk(3, 1, "x.pdf", 3, 0, "pear"), RetrievedChunk(4, 1, "x.pdf", 4, 0, "apple")]
+    monkeypatch.setattr("app.retrieve.vector_search", lambda emb, n, url: vec)
+    monkeypatch.setattr("app.retrieve.keyword_search", lambda q, n, url: kw)
+    settings = Settings(_env_file=None, use_reranker=True, retrieve_candidates=2)
+
+    result = hybrid("q", k=1, settings=settings, embed_fn=lambda t: [[0.0]])
+
+    assert seen == [4]
+    assert result.chunks[0].chunk_id == 4  # last in fusion order, first after reranking
+
+    capped = Settings(_env_file=None, use_reranker=True, retrieve_candidates=2, rerank_candidates=3)
+    seen.clear()
+    hybrid("q", k=1, settings=capped, embed_fn=lambda t: [[0.0]])
+    assert seen == [3]
+
+
 def test_reranker_flag_off_loads_no_model(monkeypatch: pytest.MonkeyPatch) -> None:
     def must_not_load(name: str) -> None:
         raise AssertionError("reranker model loaded while USE_RERANKER=false")

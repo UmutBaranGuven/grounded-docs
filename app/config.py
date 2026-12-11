@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     abstain_threshold: float = Field(default=0.45, ge=0.0, le=1.0)
     use_reranker: bool = False
     reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    # Fused candidates the reranker re-scores (fusion yields up to 2 x RETRIEVE_CANDIDATES).
+    rerank_candidates: int = Field(default=40, gt=0)
 
     # Groundedness check
     verify_mode: Literal["nli", "llm"] = "nli"
