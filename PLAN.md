@@ -190,6 +190,7 @@ Rules:
 - Every sentence must end with a citation like [1] or [2][3].
 - If the passages do not contain the answer, reply exactly: NOT_FOUND
 - Do not use outside knowledge. Be concise (max 5 sentences).
+- Answer in the same language as the question.
 
 Context:
 [1] (file.pdf, p. 4) ...
@@ -198,6 +199,8 @@ Context:
 Question: {question}
 Answer:
 ```
+
+The language rule was added after Qwen2.5 answered Turkish questions in Chinese.
 
 Temperature 0. If the output is `NOT_FOUND` → `abstained=true, abstain_reason="llm_not_found"`.
 

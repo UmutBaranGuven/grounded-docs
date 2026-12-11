@@ -29,6 +29,7 @@ def test_prompt_matches_plan_format() -> None:
     assert prompt.startswith("You answer questions using ONLY the numbered context passages")
     assert "- Every sentence must end with a citation like [1] or [2][3]." in prompt
     assert "reply exactly: NOT_FOUND" in prompt
+    assert "- Answer in the same language as the question." in prompt
     assert (
         "Context:\n"
         "[1] (rmf.pdf, p. 25) The Core has four functions.\n\n"

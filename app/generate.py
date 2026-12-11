@@ -20,6 +20,7 @@ Rules:
 - Every sentence must end with a citation like [1] or [2][3].
 - If the passages do not contain the answer, reply exactly: NOT_FOUND
 - Do not use outside knowledge. Be concise (max 5 sentences).
+- Answer in the same language as the question.
 
 Context:
 {context}
