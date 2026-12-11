@@ -22,7 +22,7 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
 
 ## Phase 2 — Ingest and index
 
-- [ ] **2.1 PDF to pages.** `ingest.extract_pages(path) -> list[Page(page, text)]` with pypdf; normalize whitespace; skip empty pages.
+- [x] **2.1 PDF to pages.** `ingest.extract_pages(path) -> list[Page(page, text)]` with pypdf; normalize whitespace; skip empty pages.
   *Done when:* test with a tiny generated 2-page PDF (create it in the test with `reportlab` or a fixture file) returns 2 pages with correct numbers.
 - [ ] **2.2 Chunking.** `ingest.chunk_pages(pages, size, overlap) -> list[Chunk]` per PLAN §8 (never crosses pages).
   *Done when:* tests cover: short page = 1 chunk, long page = several chunks with overlap, page numbers kept.
