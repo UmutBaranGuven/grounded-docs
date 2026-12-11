@@ -1,11 +1,12 @@
 """Tests for app.retrieve."""
 
+import sys
 from pathlib import Path
 
 import pytest
 from pgvector import Vector
 
-from app import db
+from app import db, retrieve
 from app.config import Settings
 from app.ingest import extract_pages
 from app.retrieve import (
@@ -13,6 +14,7 @@ from app.retrieve import (
     hybrid,
     keyword_search,
     keyword_terms,
+    rerank,
     rrf_fuse,
     vector_search,
 )
@@ -215,3 +217,71 @@ def test_hybrid_finds_page_of_copied_passage(test_database_url: str) -> None:
 
         top3 = [c.page for c in result.chunks[:3]]
         assert page in top3, f"page {page} not in top 3 {top3} for: {question!r}"
+
+
+# --- reranker (model mocked) ---
+
+
+class FakeCrossEncoder:
+    """Scores a pair by how often 'apple' appears in the passage."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def predict(self, pairs: list[tuple[str, str]]) -> list[float]:
+        self.calls += 1
+        return [float(passage.count("apple")) for _, passage in pairs]
+
+
+def test_rerank_reorders_by_model_score(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeCrossEncoder()
+    monkeypatch.setattr("app.retrieve._load_reranker", lambda name: fake)
+    chunks = [
+        RetrievedChunk(1, 1, "x.pdf", 1, 0, "pear"),
+        RetrievedChunk(2, 1, "x.pdf", 2, 1, "apple apple"),
+        RetrievedChunk(3, 1, "x.pdf", 3, 2, "apple"),
+    ]
+
+    ranked = rerank("which fruit?", chunks, Settings(_env_file=None))
+
+    assert [c.chunk_id for c in ranked] == [2, 3, 1]
+    assert [c.rerank_score for c in ranked] == [2.0, 1.0, 0.0]
+
+
+def test_hybrid_uses_reranker_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeCrossEncoder()
+    monkeypatch.setattr("app.retrieve._load_reranker", lambda name: fake)
+    vec = [_chunk(1, cosine=0.9), RetrievedChunk(2, 1, "x.pdf", 2, 0, "apple", cosine=0.8)]
+    monkeypatch.setattr("app.retrieve.vector_search", lambda emb, n, url: vec)
+    monkeypatch.setattr("app.retrieve.keyword_search", lambda q, n, url: [])
+    settings = Settings(_env_file=None, use_reranker=True)
+
+    result = hybrid("q", k=2, settings=settings, embed_fn=lambda t: [[0.0]])
+
+    assert [c.chunk_id for c in result.chunks] == [2, 1]
+    assert fake.calls == 1
+    assert result.best_cosine == 0.9
+
+
+def test_reranker_flag_off_loads_no_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    def must_not_load(name: str) -> None:
+        raise AssertionError("reranker model loaded while USE_RERANKER=false")
+
+    monkeypatch.setattr("app.retrieve._load_reranker", must_not_load)
+    monkeypatch.setattr("app.retrieve.vector_search", lambda emb, n, url: [_chunk(1, cosine=0.5)])
+    monkeypatch.setattr("app.retrieve.keyword_search", lambda q, n, url: [])
+
+    result = hybrid("q", settings=Settings(_env_file=None), embed_fn=lambda t: [[0.0]])
+
+    assert [c.chunk_id for c in result.chunks] == [1]
+    assert result.chunks[0].rerank_score is None
+
+
+def test_missing_ml_extra_gives_install_hint(monkeypatch: pytest.MonkeyPatch) -> None:
+    retrieve._load_reranker.cache_clear()
+    monkeypatch.setitem(sys.modules, "sentence_transformers", None)  # makes the import fail
+    try:
+        with pytest.raises(RuntimeError, match="uv sync --extra ml"):
+            retrieve._load_reranker("any-model")
+    finally:
+        retrieve._load_reranker.cache_clear()

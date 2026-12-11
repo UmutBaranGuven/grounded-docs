@@ -3,6 +3,8 @@
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
+from typing import Any
 
 from pgvector import Vector
 
@@ -149,5 +151,35 @@ def hybrid(
         [[c.chunk_id for c in vector_hits], [c.chunk_id for c in keyword_hits]], settings.rrf_k
     )
     ranked = [replace(by_id[chunk_id], rrf_score=score) for chunk_id, score in fused]
+    if settings.use_reranker:
+        ranked = rerank(query, ranked[:n], settings)
     best_cosine = vector_hits[0].cosine if vector_hits else 0.0
     return RetrievalResult(chunks=ranked[:k], best_cosine=best_cosine or 0.0)
+
+
+# --- optional cross-encoder reranker ---
+
+
+@lru_cache(maxsize=2)
+def _load_reranker(model_name: str) -> Any:
+    """Load the cross-encoder once per process (first call downloads it if needed)."""
+    try:
+        from sentence_transformers import CrossEncoder
+    except ImportError as exc:
+        raise RuntimeError(
+            "USE_RERANKER=true needs sentence-transformers. Install it with: uv sync --extra ml"
+        ) from exc
+    return CrossEncoder(model_name)
+
+
+def rerank(query: str, chunks: list[RetrievedChunk], settings: Settings) -> list[RetrievedChunk]:
+    """Re-order chunks by cross-encoder relevance to the query, best first.
+
+    Ties keep the incoming (RRF) order because Python's sort is stable.
+    """
+    if not chunks:
+        return []
+    model = _load_reranker(settings.reranker_model)
+    scores = model.predict([(query, c.content) for c in chunks])
+    scored = [replace(c, rerank_score=float(s)) for c, s in zip(chunks, scores, strict=True)]
+    return sorted(scored, key=lambda c: -(c.rerank_score or 0.0))
