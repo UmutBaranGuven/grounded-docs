@@ -87,9 +87,9 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
 
 ## Phase 9 — Polish and release
 
-- [ ] **9.1 README.** Follow PLAN §10. Quick start tested from a fresh clone in PowerShell. Paste eval table.
-- [ ] **9.2 Demo GIF.** Record 20–30 s (upload → good answer with citations → unanswerable question → abstain), save `docs/demo.gif` (< 8 MB, e.g. ScreenToGif on Windows). Embed at top of README.
-- [ ] **9.3 Final checks.** `ruff check`, `pytest -q`, fresh `docker compose up` test, no secrets or personal data in the repo, `.env` not committed.
+- [x] **9.1 README.** Follow PLAN §10. Quick start tested from a fresh clone in PowerShell. Paste eval table.
+- [x] **9.2 Demo GIF.** Record 20–30 s (upload → good answer with citations → unanswerable question → abstain), save `docs/demo.gif` (< 8 MB, e.g. ScreenToGif on Windows). Embed at top of README.
+- [x] **9.3 Final checks.** `ruff check`, `pytest -q`, fresh `docker compose up` test, no secrets or personal data in the repo, `.env` not committed.
 - [ ] **9.4 Publish (user decides).** Create the GitHub repo, push, add topics (`rag`, `llm`, `ollama`, `pgvector`, `fastapi`, `hallucination-detection`), pin it on the profile.
 
 ## Later (not v1)
