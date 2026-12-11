@@ -7,7 +7,16 @@ import pytest
 
 from app import db
 from app.config import Settings
-from app.index import IngestError, add_document, delete_document, file_sha256, list_documents
+from app.index import (
+    DocumentInfo,
+    IngestError,
+    add_document,
+    delete_document,
+    file_sha256,
+    find_pdfs,
+    list_documents,
+    main,
+)
 
 DIM = 4
 
@@ -122,3 +131,46 @@ def test_embedding_failure_writes_nothing(index_db: str, make_pdf) -> None:
 
     assert list_documents(index_db) == []
     assert _chunk_count(index_db) == 0
+
+
+# --- CLI ---
+
+
+def test_find_pdfs_expands_folders(tmp_path: Path) -> None:
+    (tmp_path / "sub").mkdir()
+    for name in ["b.pdf", "sub/a.PDF", "notes.txt"]:
+        (tmp_path / name).write_bytes(b"%PDF-")
+
+    found = find_pdfs([tmp_path, tmp_path / "b.pdf"])
+
+    # sorted by path, de-duplicated, case-insensitive extension, non-PDFs ignored
+    assert [p.relative_to(tmp_path).as_posix() for p in found] == ["b.pdf", "sub/a.PDF"]
+
+
+def test_find_pdfs_rejects_missing_path(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        find_pdfs([tmp_path / "nope.pdf"])
+
+
+def test_main_prints_counts_and_reports_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in ["good.pdf", "dup.pdf", "scan.pdf"]:
+        (tmp_path / name).write_bytes(b"%PDF-")
+
+    def fake_add(path: Path) -> DocumentInfo:
+        if path.name == "scan.pdf":
+            raise IngestError("scan.pdf: no extractable text")
+        return DocumentInfo(1, path.name, 3, 7, skipped=path.name == "dup.pdf")
+
+    monkeypatch.setattr("app.db.init_db", lambda: None)
+    monkeypatch.setattr("app.index.add_document", fake_add)
+
+    code = main([str(tmp_path)])
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "skipped  dup.pdf: 3 pages, 7 chunks" in out
+    assert "indexed  good.pdf: 3 pages, 7 chunks" in out
+    assert "FAILED   scan.pdf" in out
+    assert "Done: 2/3 documents, 14 chunks" in out

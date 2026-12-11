@@ -30,7 +30,7 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
   *Done when:* unit test with mocked HTTP passes; integration test returns 1024-dim vectors.
 - [x] **2.4 Index.** `index.add_document(path) -> DocumentInfo`: sha256 dedupe, insert document + chunks + embeddings in one transaction. Also `list_documents()`, `delete_document(id)`.
   *Done when:* integration test ingests a sample PDF, re-ingest is skipped, delete removes chunks.
-- [ ] **2.5 Sample data.** Download 3–5 public PDFs into `data/samples/`, write `SOURCES.md` (title, URL, license). Add a CLI: `python -m app.index data/samples`.
+- [x] **2.5 Sample data.** Download 3–5 public PDFs into `data/samples/`, write `SOURCES.md` (title, URL, license). Add a CLI: `python -m app.index data/samples`.
   *Done when:* CLI indexes all samples and prints chunk counts.
 
 ## Phase 3 — Retrieval

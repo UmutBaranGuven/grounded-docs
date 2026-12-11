@@ -143,3 +143,60 @@ def _find_by_sha(sha: str, database_url: str | None) -> DocumentInfo | None:
 def _page_count(path: Path) -> int:
     """Total pages in the PDF, including blank ones (extract_pages drops those)."""
     return len(PdfReader(path).pages)
+
+
+# --- CLI: python -m app.index <file-or-folder> ... ---
+
+
+def find_pdfs(targets: Sequence[str | Path]) -> list[Path]:
+    """Expand files and folders (recursively) into a sorted, de-duplicated list of PDFs."""
+    found: set[Path] = set()
+    for target in map(Path, targets):
+        if target.is_dir():
+            found.update(p for p in target.rglob("*") if p.suffix.lower() == ".pdf")
+        elif target.suffix.lower() == ".pdf" and target.is_file():
+            found.add(target)
+        else:
+            raise FileNotFoundError(f"Not a PDF file or folder: {target}")
+    return sorted(found)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Index PDFs from the command line and print per-file chunk counts."""
+    import argparse
+
+    from app.db import init_db
+    from app.embeddings import EmbeddingError
+
+    parser = argparse.ArgumentParser(prog="python -m app.index", description=main.__doc__)
+    parser.add_argument("paths", nargs="+", help="PDF files or folders containing PDFs")
+    args = parser.parse_args(argv)
+
+    try:
+        pdfs = find_pdfs(args.paths)
+    except FileNotFoundError as exc:
+        parser.error(str(exc))
+    if not pdfs:
+        print("No PDF files found.")
+        return 1
+
+    init_db()
+    failures = 0
+    total_chunks = 0
+    for pdf in pdfs:
+        try:
+            info = add_document(pdf)
+        except (IngestError, EmbeddingError) as exc:
+            failures += 1
+            print(f"FAILED   {pdf.name}: {exc}")
+            continue
+        status = "skipped" if info.skipped else "indexed"
+        total_chunks += info.chunks
+        print(f"{status:8s} {info.file_name}: {info.pages} pages, {info.chunks} chunks")
+
+    print(f"Done: {len(pdfs) - failures}/{len(pdfs)} documents, {total_chunks} chunks in index.")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
