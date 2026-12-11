@@ -1,7 +1,17 @@
 """Tests for app.generate."""
 
-from app.generate import SNIPPET_CHARS, build_prompt, cited_numbers, parse_citations
-from app.retrieve import RetrievedChunk
+import pytest
+
+from app.config import Settings
+from app.generate import (
+    ABSTAIN_MESSAGE,
+    SNIPPET_CHARS,
+    build_prompt,
+    cited_numbers,
+    generate_answer,
+    parse_citations,
+)
+from app.retrieve import RetrievalResult, RetrievedChunk
 
 CHUNKS = [
     RetrievedChunk(11, 1, "rmf.pdf", 25, 0, "The Core has four functions.", cosine=0.73),
@@ -71,3 +81,90 @@ def test_snippet_is_shortened_at_word_boundary() -> None:
     assert len(snippet) <= SNIPPET_CHARS + 2
     assert snippet.endswith(" …")
     assert "wor …" not in snippet
+
+
+# --- abstain gate ---
+
+
+class FakeChat:
+    """Records prompts and returns a fixed reply."""
+
+    def __init__(self, reply: str) -> None:
+        self.reply = reply
+        self.prompts: list[str] = []
+
+    def __call__(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        return self.reply
+
+
+SETTINGS = Settings(_env_file=None, abstain_threshold=0.45)
+
+
+def test_low_retrieval_score_abstains_without_calling_llm() -> None:
+    llm = FakeChat("should never be used [1].")
+
+    result = generate_answer(
+        "q", RetrievalResult(CHUNKS, best_cosine=0.30), settings=SETTINGS, chat_fn=llm
+    )
+
+    assert result.abstained is True
+    assert result.abstain_reason == "low_retrieval_score"
+    assert result.answer == ABSTAIN_MESSAGE
+    assert result.citations == []
+    assert llm.prompts == []
+
+
+def test_no_chunks_abstains_without_calling_llm() -> None:
+    llm = FakeChat("x")
+
+    result = generate_answer(
+        "q", RetrievalResult([], best_cosine=0.0), settings=SETTINGS, chat_fn=llm
+    )
+
+    assert result.abstain_reason == "low_retrieval_score"
+    assert llm.prompts == []
+
+
+@pytest.mark.parametrize(
+    "reply", ["NOT_FOUND", "NOT_FOUND.", "  not_found\n", "", "A [1]. B: NOT_FOUND"]
+)
+def test_llm_not_found_abstains(reply: str) -> None:
+    llm = FakeChat(reply)
+
+    result = generate_answer(
+        "q", RetrievalResult(CHUNKS, best_cosine=0.70), settings=SETTINGS, chat_fn=llm
+    )
+
+    assert result.abstained is True
+    assert result.abstain_reason == "llm_not_found"
+    assert result.answer == ABSTAIN_MESSAGE
+    assert len(llm.prompts) == 1
+
+
+def test_answer_with_citations() -> None:
+    llm = FakeChat("The Core has four functions [1].")
+
+    result = generate_answer(
+        "How many functions?",
+        RetrievalResult(CHUNKS, best_cosine=0.73),
+        settings=SETTINGS,
+        chat_fn=llm,
+    )
+
+    assert result.abstained is False
+    assert result.abstain_reason is None
+    assert result.answer == "The Core has four functions [1]."
+    assert [(c.file_name, c.page) for c in result.citations] == [("rmf.pdf", 25)]
+    assert result.chunks == CHUNKS
+    assert "Question: How many functions?" in llm.prompts[0]
+
+
+def test_threshold_boundary_is_inclusive() -> None:
+    llm = FakeChat("Yes [1].")
+
+    result = generate_answer(
+        "q", RetrievalResult(CHUNKS, best_cosine=0.45), settings=SETTINGS, chat_fn=llm
+    )
+
+    assert result.abstained is False
