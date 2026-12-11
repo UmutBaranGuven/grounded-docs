@@ -50,7 +50,7 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
   *Done when:* tests for prompt format and citation parsing (including `[2][3]`, bad `[9]`).
 - [x] **4.3 Abstain gate.** Low `best_cosine` → abstain without LLM call; `NOT_FOUND` from LLM → abstain.
   *Done when:* tests for both paths (LLM mock asserts it was not called in the first).
-- [ ] **4.4 Pipeline.** `pipeline.ask(question, top_k, verify) -> AnswerResult` (schema in PLAN §7) with timings. Verify is a no-op stub for now.
+- [x] **4.4 Pipeline.** `pipeline.ask(question, top_k, verify) -> AnswerResult` (schema in PLAN §7) with timings. Verify is a no-op stub for now.
   *Done when:* integration test on sample docs returns an answer with ≥1 citation.
 
 ## Phase 5 — Groundedness check
