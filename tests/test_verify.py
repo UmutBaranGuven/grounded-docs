@@ -122,21 +122,28 @@ def test_empty_answer() -> None:
 # --- premise windows ---
 
 
-def test_short_text_is_a_single_window() -> None:
-    assert premise_windows("  short   text ", size=100, stride=50) == ["short text"]
+def test_single_sentence_is_a_single_window() -> None:
+    assert premise_windows("  Short   text. ", max_sentences=2) == ["Short text."]
 
 
-def test_long_text_gives_overlapping_windows_plus_whole() -> None:
-    text = " ".join(f"w{i}" for i in range(300))
+def test_windows_are_runs_of_consecutive_sentences() -> None:
+    windows = premise_windows("One is here. Two is here.\nThree is here.", max_sentences=2)
 
-    windows = premise_windows(text, size=120, stride=60)
+    assert windows == [
+        "One is here.",
+        "Two is here.",
+        "Three is here.",
+        "One is here. Two is here.",
+        "Two is here. Three is here.",
+    ]
 
-    *parts, whole = windows
-    assert whole == text
-    assert len(parts) > 5
-    assert all(len(w) <= 120 for w in parts)
-    assert {w for part in parts for w in part.split()} == set(text.split())
-    assert set(parts[0].split()) & set(parts[1].split())  # consecutive windows overlap
+
+def test_window_size_one_gives_sentences_only() -> None:
+    assert premise_windows("A b. C d. E f.", max_sentences=1) == ["A b.", "C d.", "E f."]
+
+
+def test_empty_text_gives_no_windows() -> None:
+    assert premise_windows("   ", max_sentences=2) == []
 
 
 # --- NLI check (model mocked) ---

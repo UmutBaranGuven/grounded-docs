@@ -99,29 +99,21 @@ def split_sentences(answer: str) -> list[Sentence]:
 # --- NLI verifier ---
 
 
-def premise_windows(text: str, size: int, stride: int) -> list[str]:
-    """Overlapping windows of about `size` characters, cut at spaces, plus the whole text.
+def premise_windows(text: str, max_sentences: int) -> list[str]:
+    """Every run of 1..`max_sentences` consecutive sentences of `text` (SummaC-style).
 
-    Scoring every window and keeping the maximum (SummaC-style) lets a short-premise NLI
-    model find a fact inside a long chunk; the whole text still covers facts that span
-    two windows.
+    Short premises matter: an MNLI-trained cross-encoder gives P(entailment) near 0 to a
+    sentence copied verbatim into a 300-character window of unrelated context, but near 1
+    when the premise is that sentence or its neighbour pair. Max over windows wins.
     """
-    text = " ".join(text.split())
-    if len(text) <= size:
-        return [text] if text else []
+    sentences = [s.text for s in split_sentences(" ".join(text.split()))]
     windows: list[str] = []
-    start = 0
-    while True:
-        end = min(len(text), start + size)
-        if end < len(text):
-            cut = text.rfind(" ", start, end)
-            end = cut if cut > start else end
-        windows.append(text[start:end].strip())
-        if end >= len(text):
-            break
-        next_space = text.find(" ", start + stride)
-        start = next_space + 1 if next_space != -1 else start + stride
-    return [*windows, text]
+    for n in range(1, max_sentences + 1):
+        for i in range(max(1, len(sentences) - n + 1)):
+            window = " ".join(sentences[i : i + n])
+            if window and window not in windows:
+                windows.append(window)
+    return windows
 
 
 _nli_models: dict[str, tuple[Any, int]] = {}
@@ -200,9 +192,7 @@ def nli_check(
         valid, premise_chunks = _premise_chunks(sentence, chunks)
         start = len(pairs)
         for chunk in premise_chunks:
-            for window in premise_windows(
-                chunk.content, settings.nli_window_chars, settings.nli_window_stride
-            ):
+            for window in premise_windows(chunk.content, settings.nli_window_sentences):
                 pairs.append((window, sentence.claim))
         spans.append((start, len(pairs), valid))
 

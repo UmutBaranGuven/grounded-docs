@@ -46,10 +46,9 @@ class Settings(BaseSettings):
     verify_mode: Literal["nli", "llm"] = "nli"
     verify_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     nli_model: str = "cross-encoder/nli-deberta-v3-base"
-    # Premises are scored in overlapping windows (plus the whole chunk), max wins: NLI models
-    # trained on short premises miss facts buried in a long chunk.
-    nli_window_chars: int = Field(default=600, gt=0)
-    nli_window_stride: int = Field(default=300, gt=0)
+    # Premises are runs of 1..N consecutive chunk sentences, max wins: NLI models are
+    # trained on short premises and miss facts buried in longer text.
+    nli_window_sentences: int = Field(default=2, ge=1, le=5)
 
     # API
     max_upload_mb: int = Field(default=25, gt=0)
