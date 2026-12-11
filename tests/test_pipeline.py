@@ -18,6 +18,21 @@ CHUNKS = [
 SETTINGS = Settings(_env_file=None, abstain_threshold=0.45)
 
 
+class FakeNLI:
+    """Entails when every hypothesis word appears in the premise."""
+
+    def predict(self, pairs):
+        def words(t: str) -> set[str]:
+            return set(t.lower().replace(".", " ").split())
+
+        return [[0.0, 6.0, 0.0] if words(h) <= words(p) else [6.0, 0.0, 0.0] for p, h in pairs]
+
+
+@pytest.fixture
+def fake_nli(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.verify._load_nli", lambda name: (FakeNLI(), 1))
+
+
 @pytest.fixture
 def fake_retrieval(monkeypatch: pytest.MonkeyPatch):
     """Make hybrid() return a configurable RetrievalResult."""
@@ -31,7 +46,7 @@ def fake_retrieval(monkeypatch: pytest.MonkeyPatch):
     return state
 
 
-def test_answer_has_citations_and_timings(fake_retrieval) -> None:
+def test_answer_has_citations_and_timings(fake_retrieval, fake_nli) -> None:
     result = ask("How many functions?", top_k=3, settings=SETTINGS, chat_fn=lambda p: "Four [1].")
 
     assert isinstance(result, AnswerResult)
@@ -40,6 +55,36 @@ def test_answer_has_citations_and_timings(fake_retrieval) -> None:
     assert [(c.file_name, c.page) for c in result.citations] == [("rmf.pdf", 25)]
     assert set(result.timings_ms) == {"retrieve", "generate", "verify"}
     assert fake_retrieval["calls"] == [("How many functions?", 3)]
+
+
+def test_default_verify_fills_sentences_and_groundedness(fake_retrieval, fake_nli) -> None:
+    answer = "The Core has four functions [1]. Trustworthy AI is valid [2]. It is cheap [1]."
+
+    result = ask("q", settings=SETTINGS, chat_fn=lambda p: answer)
+
+    assert [(s.text, s.supported, s.citation_ns) for s in result.sentences] == [
+        ("The Core has four functions [1].", True, [1]),
+        ("Trustworthy AI is valid [2].", True, [2]),
+        ("It is cheap [1].", False, [1]),
+    ]
+    assert result.groundedness == pytest.approx(2 / 3, abs=1e-3)
+
+
+def test_llm_judge_mode_uses_chat_for_verification(fake_retrieval) -> None:
+    prompts: list[str] = []
+
+    def chat(prompt: str) -> str:
+        prompts.append(prompt)
+        if prompt.startswith("Passage:"):
+            return "YES" if "four functions" in prompt.split("Sentence:")[1] else "NO"
+        return "The Core has four functions [1]. It is cheap [1]."
+
+    settings = Settings(_env_file=None, abstain_threshold=0.45, verify_mode="llm")
+    result = ask("q", settings=settings, chat_fn=chat)
+
+    assert [s.supported for s in result.sentences] == [True, False]
+    assert result.groundedness == 0.5
+    assert len(prompts) == 3  # one answer + one judge call per sentence
 
 
 def test_verify_off_skips_verify_step(fake_retrieval) -> None:
@@ -81,7 +126,7 @@ def test_low_score_abstains_and_skips_llm_and_verify(fake_retrieval) -> None:
     assert "verify" not in result.timings_ms
 
 
-def test_llm_not_found_abstains(fake_retrieval) -> None:
+def test_llm_not_found_abstains(fake_retrieval) -> None:  # abstentions never reach verify
     result = ask("q", settings=SETTINGS, chat_fn=lambda p: "NOT_FOUND")
 
     assert result.abstain_reason == "llm_not_found"
@@ -93,7 +138,7 @@ def test_empty_question_rejected(question: str) -> None:
         ask(question, settings=SETTINGS)
 
 
-def test_result_serialises_to_plan_schema(fake_retrieval) -> None:
+def test_result_serialises_to_plan_schema(fake_retrieval, fake_nli) -> None:
     data = ask("q", settings=SETTINGS, chat_fn=lambda p: "Four [1].").model_dump()
 
     assert set(data) == {
@@ -119,6 +164,7 @@ def test_end_to_end_answer_and_abstain(test_database_url: str) -> None:
     from app.index import add_document
     from app.llm import LLMError
 
+    pytest.importorskip("sentence_transformers")
     settings = Settings(_env_file=None)
     db.init_db(test_database_url, embed_dim=settings.embed_dim)
     try:
@@ -136,5 +182,7 @@ def test_end_to_end_answer_and_abstain(test_database_url: str) -> None:
     assert len(answered.citations) >= 1
     assert all(c.file_name == "ragas_2309.15217.pdf" for c in answered.citations)
     assert "faithfulness" in answered.answer.lower()
+    assert answered.sentences, "verify should check the answer sentences"
+    assert answered.groundedness is not None
 
     assert unrelated.abstained is True

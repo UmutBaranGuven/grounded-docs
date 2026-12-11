@@ -61,7 +61,7 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
   *Done when:* test with a mocked model; integration test: a sentence copied from a chunk is supported, an invented one is not.
 - [x] **5.3 LLM-judge fallback.** `VERIFY_MODE=llm` uses the YES/NO judge prompt.
   *Done when:* unit test with mocked LLM.
-- [ ] **5.4 Wire into pipeline.** Fill `sentences` and `groundedness` in `AnswerResult` when `verify=true`.
+- [x] **5.4 Wire into pipeline.** Fill `sentences` and `groundedness` in `AnswerResult` when `verify=true`.
   *Done when:* pipeline tests updated and passing.
 
 ## Phase 6 — API

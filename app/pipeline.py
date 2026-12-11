@@ -8,6 +8,9 @@ from app.config import Settings, get_settings
 from app.generate import ChatFn, Generation, generate_answer
 from app.retrieve import EmbedFn, hybrid
 from app.schemas import AnswerResult, SentenceCheck
+from app.verify import verify_answer
+
+VerifyFn = Callable[[Generation], tuple[list[SentenceCheck], float | None]]
 
 
 @contextmanager
@@ -20,11 +23,6 @@ def _timer(timings: dict[str, int], name: str) -> Iterator[None]:
         timings[name] = round((time.perf_counter() - start) * 1000)
 
 
-def _verify_stub(generation: Generation) -> tuple[list[SentenceCheck], float | None]:
-    """Placeholder until the groundedness check lands (Phase 5)."""
-    return [], None
-
-
 def ask(
     question: str,
     top_k: int | None = None,
@@ -34,11 +32,12 @@ def ask(
     database_url: str | None = None,
     embed_fn: EmbedFn | None = None,
     chat_fn: ChatFn | None = None,
-    verify_fn: Callable[[Generation], tuple[list[SentenceCheck], float | None]] = _verify_stub,
+    verify_fn: VerifyFn | None = None,
 ) -> AnswerResult:
     """Answer `question` from the indexed documents, with citations, or abstain.
 
-    Raises ValueError for an empty question. Abstentions skip the verify step.
+    With `verify`, each answer sentence is checked against its cited passages
+    (VERIFY_MODE). Raises ValueError for an empty question. Abstentions skip verify.
     """
     if not question or not question.strip():
         raise ValueError("question must not be empty")
@@ -56,7 +55,10 @@ def ask(
     groundedness: float | None = None
     if verify and not generation.abstained:
         with _timer(timings, "verify"):
-            sentences, groundedness = verify_fn(generation)
+            run_verify = verify_fn or (
+                lambda g: verify_answer(g, settings=settings, chat_fn=chat_fn)
+            )
+            sentences, groundedness = run_verify(generation)
 
     return AnswerResult(
         answer=generation.answer,

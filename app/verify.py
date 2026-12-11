@@ -8,7 +8,7 @@ from functools import lru_cache
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.generate import ChatFn, cited_numbers
+from app.generate import ChatFn, Generation, cited_numbers
 from app.llm import chat
 from app.retrieve import RetrievedChunk
 from app.schemas import SentenceCheck
@@ -253,3 +253,27 @@ def llm_judge_check(
             )
         )
     return checks
+
+
+# --- entry point used by the pipeline ---
+
+
+def verify_answer(
+    generation: Generation,
+    settings: Settings | None = None,
+    chat_fn: ChatFn | None = None,
+) -> tuple[list[SentenceCheck], float | None]:
+    """Check every claim sentence of a generated answer against the passages the LLM saw.
+
+    Uses the NLI model (VERIFY_MODE=nli) or the LLM judge (VERIFY_MODE=llm). Returns the
+    per-sentence checks and groundedness = supported / checked (None if nothing to check).
+    """
+    settings = settings or get_settings()
+    sentences = checkable(split_sentences(generation.answer))
+    if settings.verify_mode == "llm":
+        checks = llm_judge_check(sentences, generation.chunks, settings, chat_fn)
+    else:
+        checks = nli_check(sentences, generation.chunks, settings)
+    if not checks:
+        return checks, None
+    return checks, round(sum(c.supported for c in checks) / len(checks), 4)
