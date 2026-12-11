@@ -1,11 +1,16 @@
 """Retrieval: vector search, keyword search, RRF fusion and an optional reranker."""
 
 import re
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
 
 from pgvector import Vector
 
+from app.config import Settings, get_settings
 from app.db import get_conn
+from app.embeddings import embed
+
+EmbedFn = Callable[[Sequence[str]], list[list[float]]]
 
 _SELECT_CHUNK = """
     SELECT c.id, c.document_id, d.file_name, c.page, c.chunk_index, c.content, {score}
@@ -87,3 +92,62 @@ def keyword_search(query: str, k: int, database_url: str | None = None) -> list[
     with get_conn(database_url) as conn:
         rows = conn.execute(sql, {"tsq": tsquery, "k": k}).fetchall()
     return [RetrievedChunk(*row[:6], keyword_score=float(row[6])) for row in rows]
+
+
+# --- hybrid retrieval ---
+
+
+@dataclass(frozen=True)
+class RetrievalResult:
+    """Fused top-k chunks plus the best raw cosine similarity, used by the abstain gate."""
+
+    chunks: list[RetrievedChunk] = field(default_factory=list)
+    best_cosine: float = 0.0
+
+
+def rrf_fuse(rank_lists: Sequence[Sequence[int]], k: int = 60) -> list[tuple[int, float]]:
+    """Reciprocal Rank Fusion: score(d) = sum over lists of 1 / (k + rank(d)), rank 1-based.
+
+    Returns (id, score) best first. Ties keep the order of first appearance, scanning the
+    lists in the order given (so the first list wins ties).
+    """
+    scores: dict[int, float] = {}
+    for ranked in rank_lists:
+        for rank, item in enumerate(ranked, start=1):
+            scores[item] = scores.get(item, 0.0) + 1.0 / (k + rank)
+    first_seen = {item: i for i, item in enumerate(dict.fromkeys(x for r in rank_lists for x in r))}
+    return sorted(scores.items(), key=lambda kv: (-kv[1], first_seen[kv[0]]))
+
+
+def hybrid(
+    query: str,
+    k: int | None = None,
+    *,
+    settings: Settings | None = None,
+    database_url: str | None = None,
+    embed_fn: EmbedFn | None = None,
+) -> RetrievalResult:
+    """Vector top-N + keyword top-N, fused with RRF, optionally reranked, cut to top-k.
+
+    `best_cosine` is the similarity of the best vector hit, even if fusion or reranking
+    pushed that chunk out of the returned top-k.
+    """
+    settings = settings or get_settings()
+    k = k or settings.top_k
+    n = settings.retrieve_candidates
+    query_emb = (embed_fn or (lambda texts: embed(texts, settings=settings)))([query])[0]
+
+    vector_hits = vector_search(query_emb, n, database_url)
+    keyword_hits = keyword_search(query, n, database_url)
+
+    by_id = {c.chunk_id: c for c in vector_hits}
+    for c in keyword_hits:
+        prev = by_id.get(c.chunk_id)
+        by_id[c.chunk_id] = replace(prev, keyword_score=c.keyword_score) if prev else c
+
+    fused = rrf_fuse(
+        [[c.chunk_id for c in vector_hits], [c.chunk_id for c in keyword_hits]], settings.rrf_k
+    )
+    ranked = [replace(by_id[chunk_id], rrf_score=score) for chunk_id, score in fused]
+    best_cosine = vector_hits[0].cosine if vector_hits else 0.0
+    return RetrievalResult(chunks=ranked[:k], best_cosine=best_cosine or 0.0)

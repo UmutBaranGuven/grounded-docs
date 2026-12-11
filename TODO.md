@@ -37,7 +37,7 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
 
 - [x] **3.1 Vector search.** `retrieve.vector_search(query_emb, k)` with cosine similarity (`1 - (embedding <=> q)`).
 - [x] **3.2 Keyword search.** `retrieve.keyword_search(query, k)` with `plainto_tsquery('simple', ...)` and `ts_rank`.
-- [ ] **3.3 Hybrid + RRF.** `retrieve.hybrid(query, k) -> list[RetrievedChunk]` fuses 3.1 and 3.2 (PLAN §8), returns chunks with `rrf_score` and `best_cosine`.
+- [x] **3.3 Hybrid + RRF.** `retrieve.hybrid(query, k) -> list[RetrievedChunk]` fuses 3.1 and 3.2 (PLAN §8), returns chunks with `rrf_score` and `best_cosine`.
   *Done when:* unit test of the RRF function on hand-made rank lists; integration test: a question copied from a sample PDF returns that page in top 3.
 - [ ] **3.4 Optional reranker.** If `USE_RERANKER`, rerank the fused top-20 with the cross-encoder, lazy-load the model once.
   *Done when:* test with a mocked reranker reorders results; flag off = no model load.

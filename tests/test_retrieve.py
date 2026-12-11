@@ -1,10 +1,21 @@
 """Tests for app.retrieve."""
 
+from pathlib import Path
+
 import pytest
 from pgvector import Vector
 
 from app import db
-from app.retrieve import keyword_search, keyword_terms, vector_search
+from app.config import Settings
+from app.ingest import extract_pages
+from app.retrieve import (
+    RetrievedChunk,
+    hybrid,
+    keyword_search,
+    keyword_terms,
+    rrf_fuse,
+    vector_search,
+)
 
 DIM = 3
 
@@ -105,3 +116,102 @@ def test_keyword_search_matches_any_term(seeded_db: str) -> None:
 @pytest.mark.integration
 def test_keyword_search_no_terms_returns_nothing(seeded_db: str) -> None:
     assert keyword_search("What is it?", k=5, database_url=seeded_db) == []
+
+
+# --- RRF ---
+
+
+def test_rrf_scores_match_formula() -> None:
+    fused = dict(rrf_fuse([[10, 20, 30], [30, 10]], k=60))
+
+    assert fused[10] == pytest.approx(1 / 61 + 1 / 62)
+    assert fused[20] == pytest.approx(1 / 62)
+    assert fused[30] == pytest.approx(1 / 63 + 1 / 61)
+
+
+def test_rrf_rewards_agreement_between_lists() -> None:
+    # 7 is only 3rd in both lists but beats items that top a single list
+    order = [item for item, _ in rrf_fuse([[1, 2, 7], [3, 4, 7]], k=60)]
+    assert order[0] == 7
+
+
+def test_rrf_ties_prefer_first_list() -> None:
+    order = [item for item, _ in rrf_fuse([[1], [2]], k=60)]
+    assert order == [1, 2]
+
+
+def test_rrf_empty() -> None:
+    assert rrf_fuse([[], []]) == []
+
+
+# --- hybrid (search functions mocked) ---
+
+
+def _chunk(chunk_id: int, **scores) -> RetrievedChunk:
+    return RetrievedChunk(chunk_id, 1, "x.pdf", chunk_id, 0, f"text {chunk_id}", **scores)
+
+
+def test_hybrid_fuses_merges_scores_and_cuts_to_k(monkeypatch: pytest.MonkeyPatch) -> None:
+    vec = [_chunk(1, cosine=0.9), _chunk(2, cosine=0.8), _chunk(3, cosine=0.7)]
+    kw = [_chunk(3, keyword_score=0.5), _chunk(4, keyword_score=0.4)]
+    monkeypatch.setattr("app.retrieve.vector_search", lambda emb, n, url: vec)
+    monkeypatch.setattr("app.retrieve.keyword_search", lambda q, n, url: kw)
+    settings = Settings(_env_file=None)
+
+    result = hybrid("q", k=2, settings=settings, embed_fn=lambda texts: [[0.0]])
+
+    assert [c.chunk_id for c in result.chunks] == [3, 1]  # 3 is in both lists
+    top = result.chunks[0]
+    assert top.cosine == 0.7 and top.keyword_score == 0.5
+    assert top.rrf_score == pytest.approx(1 / 63 + 1 / 61)
+    assert result.best_cosine == 0.9
+
+
+def test_hybrid_best_cosine_survives_truncation(monkeypatch: pytest.MonkeyPatch) -> None:
+    vec = [_chunk(1, cosine=0.6)]
+    kw = [_chunk(5, keyword_score=0.9), _chunk(6, keyword_score=0.8)]
+    monkeypatch.setattr("app.retrieve.vector_search", lambda emb, n, url: vec)
+    monkeypatch.setattr("app.retrieve.keyword_search", lambda q, n, url: kw)
+
+    result = hybrid("q", k=1, settings=Settings(_env_file=None), embed_fn=lambda t: [[0.0]])
+
+    assert len(result.chunks) == 1
+    assert result.best_cosine == 0.6
+
+
+def test_hybrid_empty_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.retrieve.vector_search", lambda emb, n, url: [])
+    monkeypatch.setattr("app.retrieve.keyword_search", lambda q, n, url: [])
+
+    result = hybrid("q", settings=Settings(_env_file=None), embed_fn=lambda t: [[0.0]])
+
+    assert result.chunks == [] and result.best_cosine == 0.0
+
+
+# --- hybrid on a real sample PDF (Postgres + Ollama) ---
+
+RAGAS_PDF = Path(__file__).resolve().parent.parent / "data" / "samples" / "ragas_2309.15217.pdf"
+
+
+@pytest.mark.integration
+def test_hybrid_finds_page_of_copied_passage(test_database_url: str) -> None:
+    from app.embeddings import EmbeddingError
+    from app.index import add_document
+
+    settings = Settings(_env_file=None)
+    db.init_db(test_database_url, embed_dim=settings.embed_dim)
+    try:
+        add_document(RAGAS_PDF, database_url=test_database_url, settings=settings)
+    except EmbeddingError as exc:
+        pytest.skip(str(exc))
+
+    pages = {p.page: p.text for p in extract_pages(RAGAS_PDF)}
+    # Body pages only: page 6+ is the reference list, where names carry little meaning.
+    for page in (2, 3, 4, 5):
+        words = pages[page].split()
+        question = " ".join(words[40:70])  # a passage copied from the middle of the page
+
+        result = hybrid(question, k=5, settings=settings, database_url=test_database_url)
+
+        top3 = [c.page for c in result.chunks[:3]]
+        assert page in top3, f"page {page} not in top 3 {top3} for: {question!r}"

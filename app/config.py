@@ -35,7 +35,8 @@ class Settings(BaseSettings):
 
     # Retrieval
     top_k: int = Field(default=5, gt=0)
-    retrieve_candidates: int = Field(default=20, gt=0)
+    retrieve_candidates: int = Field(default=20, gt=0)  # per search, before fusion
+    rrf_k: int = Field(default=60, gt=0)  # RRF constant: score = sum 1 / (rrf_k + rank)
     abstain_threshold: float = Field(default=0.45, ge=0.0, le=1.0)
     use_reranker: bool = False
     reranker_model: str = "BAAI/bge-reranker-v2-m3"
