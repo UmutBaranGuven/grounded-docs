@@ -74,7 +74,7 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
 ## Phase 7 — UI
 
 - [x] **7.1 Streamlit app.** Sidebar: upload PDFs, list/delete documents, toggles for verify and top-k. Main: chat history; each answer shows text, citation chips `[file p.N]` with expandable snippet, unsupported sentences highlighted red, groundedness badge, abstain message in a neutral info box.
-- [ ] **7.2 Dockerize UI.** Add `ui` service (port 8501, `API_URL=http://api:8000`).
+- [x] **7.2 Dockerize UI.** Add `ui` service (port 8501, `API_URL=http://api:8000`).
   *Done when:* `docker compose up` → upload a sample → ask → citations and highlighting visible.
 
 ## Phase 8 — Evaluation

@@ -3,6 +3,9 @@
 [browser]
 # Keep everything local: no usage statistics are sent to Streamlit.
 gatherUsageStats = false
+# Setting this also stops Streamlit from looking up the machine's public IP
+# (an outbound request) to print an "External URL" at startup.
+serverAddress = "localhost"
 
 [server]
 # Match the API's MAX_UPLOAD_MB (default 25).
