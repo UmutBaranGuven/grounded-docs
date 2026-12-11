@@ -313,6 +313,7 @@ def run_config(
             "verify_mode": settings.verify_mode,
             "top_k": settings.top_k,
             "use_reranker": reranker,
+            "rerank_candidates": settings.rerank_candidates if reranker else None,
             "abstain_threshold": settings.abstain_threshold,
             "verify_threshold": settings.verify_threshold,
         },
@@ -407,7 +408,8 @@ def build_report(results: Sequence[dict[str, Any]], abstain_t: float, verify_t: 
             f"answer, and {_pct(m['accuracy'])} of answerable questions are answered correctly.",
             f"- Retrieval is the main bottleneck: {_retrieval_misses(on['records'], abstain_t)} "
             f"(recall@k {_pct(m['retrieval_recall'])}). The LLM cannot cite a page it never "
-            "sees; a reranker or more candidates is the next lever.",
+            "sees.",
+            *_reranker_finding(results, metrics),
             "",
         ]
 
@@ -430,13 +432,18 @@ def build_report(results: Sequence[dict[str, Any]], abstain_t: float, verify_t: 
         )
     cos_ans = [r["best_cosine"] for r in base["records"] if r["answerable"]]
     cos_un = [r["best_cosine"] for r in base["records"] if not r["answerable"]]
+
+    def spread(values: list[float]) -> str:
+        if not values:
+            return "no questions"
+        return f"{min(values):.3f}–{max(values):.3f} (median {percentile(values, 50):.3f})"
+
     lines += [
         "",
-        f"Best cosine on answerable questions: {min(cos_ans):.3f}–{max(cos_ans):.3f} "
-        f"(median {percentile(cos_ans, 50):.3f}); on unanswerable: "
-        f"{min(cos_un):.3f}–{max(cos_un):.3f} (median {percentile(cos_un, 50):.3f}).",
+        f"Best cosine on answerable questions: {spread(cos_ans)}; "
+        f"on unanswerable: {spread(cos_un)}.",
         "",
-        _abstain_choice(base, abstain_t, verify_t, min(cos_ans)),
+        _abstain_choice(base, abstain_t, verify_t, min(cos_ans, default=1.0)),
         "",
     ]
 
@@ -468,6 +475,7 @@ def build_report(results: Sequence[dict[str, Any]], abstain_t: float, verify_t: 
         "uv run python -m app.index data/samples",
         "uv run python -m eval.run_eval --config verify_off",
         "uv run python -m eval.run_eval --config verify_on",
+        "uv run python -m eval.run_eval --config verify_on --reranker  # optional: ~2.3 GB model",
         "uv run python -m eval.run_eval --report",
         "```",
         "",
@@ -497,6 +505,60 @@ def _retrieval_misses(records: Sequence[dict[str, Any]], abstain_t: float) -> st
         f"{len(missed)} of the {len(failed)} answerable questions that were refused or "
         "answered wrongly never had a gold page among the passages given to the LLM"
     )
+
+
+def _gold_position(record: dict[str, Any]) -> int | None:
+    """1-based position of the first gold-page passage given to the LLM, if any."""
+    return next(
+        (
+            i
+            for i, c in enumerate(record.get("retrieved", []), 1)
+            if c["file_name"] == record["gold_file"] and c["page"] in record["gold_pages"]
+        ),
+        None,
+    )
+
+
+def _reranker_finding(
+    results: Sequence[dict[str, Any]], metrics: dict[str, dict[str, Any]]
+) -> list[str]:
+    """Findings bullets comparing each `<config>_rerank` run with `<config>`.
+
+    Besides the headline numbers, splits the accuracy change into questions whose gold page
+    entered the top-k, and changes with the gold position unchanged (a different passage
+    mix, or judge variance), so the headline is not over-read.
+    """
+    by_name = {r["config"]: r for r in results}
+    lines = []
+    for res in results:
+        base = res["config"].removesuffix("_rerank")
+        if base == res["config"] or base not in by_name:
+            continue
+        on, off = metrics[res["config"]], metrics[base]
+        before = {r["id"]: r for r in by_name[base]["records"] if r["answerable"]}
+        after = {r["id"]: r for r in res["records"] if r["answerable"]}
+        entered = sum(
+            _gold_position(before[i]) is None and _gold_position(after[i]) is not None
+            for i in after
+        )
+        fixed = [
+            i for i in after if after[i]["correct"] is True and before[i]["correct"] is not True
+        ]
+        same_pos = sum(_gold_position(before[i]) == _gold_position(after[i]) for i in fixed)
+        refused = sum(before[i]["correct"] is False and after[i]["llm_abstained"] for i in after)
+        lines.append(
+            f"- The cross-encoder reranker (`{res['config']}`) moves retrieval recall@k from "
+            f"{_pct(off['retrieval_recall'])} to {_pct(on['retrieval_recall'])} and answer "
+            f"accuracy from {_pct(off['accuracy'])} to {_pct(on['accuracy'])}, but read the "
+            f"accuracy gain with care: of the {len(fixed)} newly correct answers, {same_pos} "
+            "have the gold page at the same position as before (a different passage mix, or "
+            f"judge variance). The gold page entered the top-k for {entered} question(s), and "
+            f'{refused} wrong answer(s) became "couldn\'t find" replies. Median latency goes '
+            f"from {_secs(off['latency_p50_ms'])} to {_secs(on['latency_p50_ms'])} on CPU "
+            f"(p95 {_secs(on['latency_p95_ms'])}), so USE_RERANKER stays off by default; "
+            "turn it on when a GPU is available or answer quality matters more than speed."
+        )
+    return lines
 
 
 def _abstain_choice(

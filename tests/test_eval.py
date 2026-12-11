@@ -187,6 +187,30 @@ def test_report_has_table_findings_and_sweeps() -> None:
     assert "## Findings" in report
     assert "| 0.450 **(chosen)** |" in report
     assert "| 0.5 **(chosen)** |" in report
+    assert "cross-encoder reranker" not in report  # no _rerank config given
+
+
+def test_report_compares_reranker_with_its_base_config() -> None:
+    settings = {
+        "llm_model": "m",
+        "judge_model": "m",
+        "embed_model": "e",
+        "nli_model": "n",
+        "top_k": 5,
+    }
+    plain = [record("q1", pages=[9], correct=False), record("q2")]
+    reranked = [record("q1"), record("q2", timings={"retrieve": 9000, "generate": 1000})]
+    results = [
+        {"config": "verify_on", "verify": True, "settings": settings, "records": plain},
+        {"config": "verify_on_rerank", "verify": True, "settings": settings, "records": reranked},
+    ]
+
+    report = build_report(results, abstain_t=0.45, verify_t=0.5)
+
+    assert "| `verify_on_rerank` |" in report
+    assert "reranker (`verify_on_rerank`) moves retrieval recall@k from 50% to 100%" in report
+    assert "of the 1 newly correct answers, 0 have the gold page at the same position" in report
+    assert "The gold page entered the top-k for 1 question(s)" in report
 
 
 # --- one question, everything mocked ---
