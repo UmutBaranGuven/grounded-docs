@@ -17,9 +17,10 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # Infrastructure
-    database_url: str = "postgresql://grounded:grounded@localhost:5432/grounded_docs"
-    ollama_url: str = "http://localhost:11434"
+    # Infrastructure. 127.0.0.1 instead of "localhost": on Windows "localhost" tries IPv6
+    # first and adds ~2 s per connection when the service only listens on IPv4.
+    database_url: str = "postgresql://grounded:grounded@127.0.0.1:5432/grounded_docs"
+    ollama_url: str = "http://127.0.0.1:11434"
     ollama_timeout_s: float = Field(default=120.0, gt=0)
 
     # Models

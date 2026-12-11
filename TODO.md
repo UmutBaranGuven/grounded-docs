@@ -17,7 +17,7 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
   *Done when:* a test loads settings with defaults and with env overrides.
 - [x] **1.3 Database in Docker.** `docker-compose.yml` with only the `db` service (`pgvector/pgvector:pg16`, volume, port 5432, healthcheck).
   *Done when:* `docker compose up -d db` is healthy.
-- [ ] **1.4 Schema.** `app/db.py`: `get_conn()`, `init_db()` running the SQL in PLAN §6 (idempotent).
+- [x] **1.4 Schema.** `app/db.py`: `get_conn()`, `init_db()` running the SQL in PLAN §6 (idempotent).
   *Done when:* integration test creates tables twice without error; unit tests still pass without DB.
 
 ## Phase 2 — Ingest and index
