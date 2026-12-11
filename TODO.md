@@ -55,7 +55,7 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
 
 ## Phase 5 — Groundedness check
 
-- [ ] **5.1 Sentence split.** `verify.split_sentences(answer)` keeps `[n]` markers per sentence, handles abbreviations like "e.g." and decimals.
+- [x] **5.1 Sentence split.** `verify.split_sentences(answer)` keeps `[n]` markers per sentence, handles abbreviations like "e.g." and decimals.
   *Done when:* tests with tricky sentences pass.
 - [ ] **5.2 NLI verifier.** `verify.nli_check(sentences, chunks)` with the cross-encoder (lazy-loaded, CPU), premise = cited chunks text (fallback: all retrieved), returns `supported` + `score`.
   *Done when:* test with a mocked model; integration test: a sentence copied from a chunk is supported, an invented one is not.
