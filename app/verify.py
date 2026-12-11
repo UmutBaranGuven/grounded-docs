@@ -8,7 +8,8 @@ from functools import lru_cache
 from typing import Any
 
 from app.config import Settings, get_settings
-from app.generate import cited_numbers
+from app.generate import ChatFn, cited_numbers
+from app.llm import chat
 from app.retrieve import RetrievedChunk
 from app.schemas import SentenceCheck
 
@@ -199,6 +200,55 @@ def nli_check(
                 text=sentence.text,
                 supported=score >= settings.verify_threshold,
                 score=round(score, 4),
+                citation_ns=valid,
+            )
+        )
+    return checks
+
+
+# --- LLM-as-judge fallback ---
+
+JUDGE_PROMPT = """Passage:
+{passage}
+
+Sentence: {claim}
+
+Is this sentence fully supported by the passage? Answer YES or NO."""
+
+
+def is_yes(reply: str) -> bool:
+    """True if the judge's reply starts with YES (ignoring case, spaces and punctuation)."""
+    return reply.strip().lstrip("*\"'`").upper().startswith("YES")
+
+
+def llm_judge_check(
+    sentences: Sequence[Sentence],
+    chunks: Sequence[RetrievedChunk],
+    settings: Settings | None = None,
+    chat_fn: ChatFn | None = None,
+) -> list[SentenceCheck]:
+    """Ask the LLM a YES/NO question per sentence; score is 1.0 for YES, 0.0 for NO.
+
+    The passage is the cited chunks joined (all chunks if the sentence cites none).
+    """
+    settings = settings or get_settings()
+    if not chunks:
+        return []
+    judge = chat_fn or (lambda prompt: chat(prompt, settings=settings))
+    checks = []
+    for sentence in sentences:
+        valid, premise_chunks = _premise_chunks(sentence, chunks)
+        passage = "\n\n".join(" ".join(c.content.split()) for c in premise_chunks)
+        score = (
+            1.0
+            if is_yes(judge(JUDGE_PROMPT.format(passage=passage, claim=sentence.claim)))
+            else 0.0
+        )
+        checks.append(
+            SentenceCheck(
+                text=sentence.text,
+                supported=score >= settings.verify_threshold,
+                score=score,
                 citation_ns=valid,
             )
         )

@@ -12,6 +12,8 @@ from app.verify import (
     Sentence,
     _entailment_probs,
     checkable,
+    is_yes,
+    llm_judge_check,
     nli_check,
     premise_windows,
     split_sentences,
@@ -266,3 +268,55 @@ def test_real_nli_copied_sentence_supported_invented_not() -> None:
 
     assert checks[0].supported is True, checks[0]
     assert checks[1].supported is False, checks[1]
+
+
+# --- LLM judge (LLM mocked) ---
+
+
+class FakeJudge:
+    """Answers YES when every claim word occurs in the passage of the prompt."""
+
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    def __call__(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        passage = prompt.split("Passage:\n", 1)[1].split("\n\nSentence:", 1)[0]
+        claim = prompt.split("Sentence: ", 1)[1].split("\n", 1)[0]
+        return "YES" if _words(claim) <= _words(passage) else "NO, it is not."
+
+
+def test_llm_judge_marks_supported_and_unsupported() -> None:
+    judge = FakeJudge()
+    sentences = split_sentences(
+        "The Core has four functions [1]. The Core has seven functions [1]."
+    )
+
+    checks = llm_judge_check(sentences, CHUNKS, SETTINGS, chat_fn=judge)
+
+    assert [(c.supported, c.score) for c in checks] == [(True, 1.0), (False, 0.0)]
+    assert len(judge.prompts) == 2
+    assert judge.prompts[0].endswith(
+        "Sentence: The Core has four functions.\n\n"
+        "Is this sentence fully supported by the passage? Answer YES or NO."
+    )
+    assert CHUNKS[0].content in judge.prompts[0]
+    assert CHUNKS[1].content not in judge.prompts[0]  # only the cited chunk
+
+
+def test_llm_judge_uses_all_chunks_without_citations() -> None:
+    judge = FakeJudge()
+
+    llm_judge_check(
+        split_sentences("Ragas measures faithfulness."), CHUNKS, SETTINGS, chat_fn=judge
+    )
+
+    assert all(c.content in judge.prompts[0] for c in CHUNKS)
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [("YES", True), ("Yes.", True), ("  **yes**, fully", True), ("NO", False), ("Not sure", False)],
+)
+def test_is_yes(reply: str, expected: bool) -> None:
+    assert is_yes(reply) is expected
