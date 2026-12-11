@@ -82,8 +82,8 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
 - [x] **8.1 Eval set.** Write `eval/questions.jsonl` (~30 answerable + ~10 unanswerable) over the sample PDFs, format in PLAN §9. Check every gold page by hand.
 - [x] **8.2 Eval runner.** `python -m eval.run_eval --config verify_on|verify_off [--reranker]` computing all metrics in PLAN §9; writes `eval/results/<config>.json`.
   *Done when:* runs end to end on the sample corpus.
-- [ ] **8.3 Report.** `eval/run_eval.py --report` merges configs into `eval/results/report.md` (one markdown table + 3–4 sentences of findings).
-- [ ] **8.4 Tune.** Adjust `ABSTAIN_THRESHOLD` and `VERIFY_THRESHOLD` to balance false abstains vs hallucinations; note the chosen values and why in the report.
+- [x] **8.3 Report.** `eval/run_eval.py --report` merges configs into `eval/results/report.md` (one markdown table + 3–4 sentences of findings).
+- [x] **8.4 Tune.** Adjust `ABSTAIN_THRESHOLD` and `VERIFY_THRESHOLD` to balance false abstains vs hallucinations; note the chosen values and why in the report.
 
 ## Phase 9 — Polish and release
 
