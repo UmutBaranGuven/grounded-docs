@@ -25,6 +25,7 @@ class Settings(BaseSettings):
 
     # Models
     llm_model: str = "qwen2.5:7b-instruct"
+    llm_num_ctx: int = Field(default=8192, gt=0)  # Ollama defaults to 4096, tight for 5 chunks
     embed_model: str = "bge-m3"
     embed_dim: int = Field(default=1024, gt=0)
     embed_batch_size: int = Field(default=32, gt=0)
