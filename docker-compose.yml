@@ -1,5 +1,8 @@
 name: grounded-docs
 
+# Ports are bound to 127.0.0.1: nothing is exposed to the network.
+# Ollama runs on the host (GPU access); containers reach it via host.docker.internal.
+
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -9,7 +12,6 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-grounded}
       POSTGRES_DB: ${POSTGRES_DB:-grounded_docs}
     ports:
-      # Bound to localhost only: the database is never exposed to the network.
       - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -20,5 +22,33 @@ services:
       retries: 10
       start_period: 10s
 
+  api:
+    build: .
+    image: grounded-docs-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Optional .env for model names and thresholds; the values below always win.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-grounded}:${POSTGRES_PASSWORD:-grounded}@db:5432/${POSTGRES_DB:-grounded_docs}
+      OLLAMA_URL: ${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - hf-cache:/models/huggingface  # NLI model downloads once and survives rebuilds
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
 volumes:
   pgdata:
+  hf-cache:

@@ -1,0 +1,13 @@
+# Keep the build context small and never ship secrets or local state.
+.env
+.git
+.venv
+**/__pycache__
+.pytest_cache
+.ruff_cache
+tests
+eval
+data
+docs
+PLAN.md
+TODO.md

@@ -18,8 +18,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Local cross-encoder models (NLI verifier, optional reranker). Pulls in PyTorch.
-ml = ["sentence-transformers>=3.2"]
+# Local cross-encoder models (NLI verifier, optional reranker). Pulls in PyTorch (CPU build).
+ml = ["sentence-transformers>=3.2", "torch>=2.4"]
 # Streamlit front end. Kept separate so the API image stays small.
 ui = ["streamlit>=1.40"]
 
@@ -32,6 +32,16 @@ dev = [
 
 [tool.uv]
 package = false
+
+# CPU-only PyTorch on every platform: the models here run on CPU, and the default Linux
+# wheel would add several GB of CUDA libraries to the Docker image.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

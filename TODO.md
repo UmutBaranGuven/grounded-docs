@@ -68,7 +68,7 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
 
 - [x] **6.1 FastAPI app.** `app/api.py` with endpoints from PLAN §7, `init_db()` on startup, pydantic schemas in `schemas.py`, upload limit 25 MB, PDF-only check.
   *Done when:* `httpx` tests with the pipeline mocked cover all endpoints and the error cases (non-PDF, empty question).
-- [ ] **6.2 Dockerize API.** `Dockerfile` (python slim, uv), add `api` service to compose, `OLLAMA_URL=http://host.docker.internal:11434`, `extra_hosts: host.docker.internal:host-gateway`.
+- [x] **6.2 Dockerize API.** `Dockerfile` (python slim, uv), add `api` service to compose, `OLLAMA_URL=http://host.docker.internal:11434`, `extra_hosts: host.docker.internal:host-gateway`.
   *Done when:* `docker compose up -d db api` and `curl http://localhost:8000/health` returns ok for db and ollama.
 
 ## Phase 7 — UI

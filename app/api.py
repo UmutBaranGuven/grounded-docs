@@ -25,7 +25,8 @@ from app.index import DocumentInfo, IngestError
 from app.llm import LLMError
 from app.schemas import AnswerResult, AskRequest, DocumentOut, HealthOut
 
-logger = logging.getLogger("grounded_docs")
+# Uvicorn configures this logger, so warm-up messages show up in `docker compose logs`.
+logger = logging.getLogger("uvicorn.error")
 
 _PDF_MAGIC = b"%PDF-"
 _READ_BLOCK = 1 << 20
