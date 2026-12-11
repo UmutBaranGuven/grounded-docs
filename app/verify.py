@@ -1,9 +1,16 @@
 """Groundedness check: split an answer into sentences and test each against its sources."""
 
+import math
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
+from typing import Any
 
+from app.config import Settings, get_settings
 from app.generate import cited_numbers
+from app.retrieve import RetrievedChunk
+from app.schemas import SentenceCheck
 
 # Abbreviations whose trailing dot does not end a sentence (compared case-insensitively).
 _ABBREVIATIONS = (
@@ -86,3 +93,113 @@ def split_sentences(answer: str) -> list[Sentence]:
                 merged = f"{prev.text} {part}"
                 sentences[-1] = Sentence(merged, cited_numbers(merged))
     return sentences
+
+
+# --- NLI verifier ---
+
+
+def premise_windows(text: str, size: int, stride: int) -> list[str]:
+    """Overlapping windows of about `size` characters, cut at spaces, plus the whole text.
+
+    Scoring every window and keeping the maximum (SummaC-style) lets a short-premise NLI
+    model find a fact inside a long chunk; the whole text still covers facts that span
+    two windows.
+    """
+    text = " ".join(text.split())
+    if len(text) <= size:
+        return [text] if text else []
+    windows: list[str] = []
+    start = 0
+    while True:
+        end = min(len(text), start + size)
+        if end < len(text):
+            cut = text.rfind(" ", start, end)
+            end = cut if cut > start else end
+        windows.append(text[start:end].strip())
+        if end >= len(text):
+            break
+        next_space = text.find(" ", start + stride)
+        start = next_space + 1 if next_space != -1 else start + stride
+    return [*windows, text]
+
+
+@lru_cache(maxsize=2)
+def _load_nli(model_name: str) -> tuple[Any, int]:
+    """Load the NLI cross-encoder on CPU once; return it with the entailment label index."""
+    try:
+        from sentence_transformers import CrossEncoder
+    except ImportError as exc:
+        raise RuntimeError(
+            "VERIFY_MODE=nli needs sentence-transformers. Install it with: uv sync --extra ml"
+        ) from exc
+    model = CrossEncoder(model_name, device="cpu")
+    labels = {i: str(label).lower() for i, label in model.model.config.id2label.items()}
+    entail = [i for i, label in labels.items() if label.startswith("entail")]
+    if not entail:
+        raise RuntimeError(f"{model_name} has no 'entailment' label: {labels}")
+    return model, entail[0]
+
+
+def _entailment_probs(logits: Sequence[Sequence[float]], index: int) -> list[float]:
+    """Softmax each row of logits and return the probability at `index`."""
+    probs = []
+    for row in logits:
+        peak = max(row)
+        exps = [math.exp(x - peak) for x in row]
+        probs.append(exps[index] / sum(exps))
+    return probs
+
+
+def _premise_chunks(
+    sentence: Sentence, chunks: Sequence[RetrievedChunk]
+) -> tuple[list[int], list[RetrievedChunk]]:
+    """Valid cited numbers and their chunks; all chunks if the sentence cites none validly."""
+    valid = [n for n in sentence.citation_ns if 1 <= n <= len(chunks)]
+    return valid, ([chunks[n - 1] for n in valid] if valid else list(chunks))
+
+
+def checkable(sentences: Sequence[Sentence]) -> list[Sentence]:
+    """Drop lead-ins such as "The functions are:" that make no claim on their own."""
+    return [s for s in sentences if s.claim and not s.claim.endswith(":")]
+
+
+def nli_check(
+    sentences: Sequence[Sentence],
+    chunks: Sequence[RetrievedChunk],
+    settings: Settings | None = None,
+) -> list[SentenceCheck]:
+    """Score each sentence with P(entailment) against its cited chunks (max over windows).
+
+    `supported` is P(entailment) >= VERIFY_THRESHOLD. All pairs go through the model in
+    one batch.
+    """
+    settings = settings or get_settings()
+    if not sentences or not chunks:
+        return []
+    model, entail_index = _load_nli(settings.nli_model)
+
+    pairs: list[tuple[str, str]] = []
+    spans: list[tuple[int, int, list[int]]] = []  # per sentence: start, end, valid citations
+    for sentence in sentences:
+        valid, premise_chunks = _premise_chunks(sentence, chunks)
+        start = len(pairs)
+        for chunk in premise_chunks:
+            for window in premise_windows(
+                chunk.content, settings.nli_window_chars, settings.nli_window_stride
+            ):
+                pairs.append((window, sentence.claim))
+        spans.append((start, len(pairs), valid))
+
+    probs = _entailment_probs(model.predict(pairs), entail_index) if pairs else []
+    checks = []
+    for sentence, (start, end, valid) in zip(sentences, spans, strict=True):
+        score = max(probs[start:end], default=0.0)
+        checks.append(
+            SentenceCheck(
+                text=sentence.text,
+                supported=score >= settings.verify_threshold,
+                score=round(score, 4),
+                citation_ns=valid,
+            )
+        )
+    return checks

@@ -1,8 +1,21 @@
 """Tests for app.verify."""
 
+import re
+import sys
+
 import pytest
 
-from app.verify import Sentence, split_sentences
+from app import verify
+from app.config import Settings
+from app.retrieve import RetrievedChunk
+from app.verify import (
+    Sentence,
+    _entailment_probs,
+    checkable,
+    nli_check,
+    premise_windows,
+    split_sentences,
+)
 
 
 def _texts(answer: str) -> list[str]:
@@ -102,3 +115,154 @@ def test_cjk_full_stops_split_without_spaces() -> None:
 
 def test_empty_answer() -> None:
     assert split_sentences("   ") == []
+
+
+# --- premise windows ---
+
+
+def test_short_text_is_a_single_window() -> None:
+    assert premise_windows("  short   text ", size=100, stride=50) == ["short text"]
+
+
+def test_long_text_gives_overlapping_windows_plus_whole() -> None:
+    text = " ".join(f"w{i}" for i in range(300))
+
+    windows = premise_windows(text, size=120, stride=60)
+
+    *parts, whole = windows
+    assert whole == text
+    assert len(parts) > 5
+    assert all(len(w) <= 120 for w in parts)
+    assert {w for part in parts for w in part.split()} == set(text.split())
+    assert set(parts[0].split()) & set(parts[1].split())  # consecutive windows overlap
+
+
+# --- NLI check (model mocked) ---
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.lower()))
+
+
+class FakeNLI:
+    """Entails iff every hypothesis word is in the premise. Logits: contra, entail, neutral."""
+
+    def __init__(self) -> None:
+        self.batches: list[list[tuple[str, str]]] = []
+
+    def predict(self, pairs: list[tuple[str, str]]) -> list[list[float]]:
+        self.batches.append(pairs)
+        return [[0.0, 6.0, 0.0] if _words(h) <= _words(p) else [6.0, 0.0, 0.0] for p, h in pairs]
+
+
+@pytest.fixture
+def fake_nli(monkeypatch: pytest.MonkeyPatch) -> FakeNLI:
+    fake = FakeNLI()
+    monkeypatch.setattr("app.verify._load_nli", lambda name: (fake, 1))
+    return fake
+
+
+CHUNKS = [
+    RetrievedChunk(
+        1, 1, "rmf.pdf", 25, 0, "The Core has four functions: govern, map, measure, manage."
+    ),
+    RetrievedChunk(
+        2, 1, "ragas.pdf", 5, 0, "Ragas measures faithfulness without reference answers."
+    ),
+]
+SETTINGS = Settings(_env_file=None, verify_threshold=0.5)
+
+
+def test_supported_and_unsupported_sentences(fake_nli: FakeNLI) -> None:
+    sentences = split_sentences(
+        "The Core has four functions [1]. The Core has seven functions [1]."
+    )
+
+    checks = nli_check(sentences, CHUNKS, SETTINGS)
+
+    assert [c.supported for c in checks] == [True, False]
+    assert checks[0].score > 0.99 and checks[1].score < 0.01
+    assert checks[0].text == "The Core has four functions [1]."
+    assert checks[0].citation_ns == [1]
+    assert len(fake_nli.batches) == 1  # one batched model call
+
+
+def test_only_cited_chunks_are_premises(fake_nli: FakeNLI) -> None:
+    # true according to chunk 1, but the sentence cites chunk 2
+    (check,) = nli_check(split_sentences("The Core has four functions [2]."), CHUNKS, SETTINGS)
+
+    assert check.supported is False
+    assert all(premise == CHUNKS[1].content for premise, _ in fake_nli.batches[0])
+
+
+def test_uncited_or_invalid_citation_falls_back_to_all_chunks(fake_nli: FakeNLI) -> None:
+    checks = nli_check(
+        split_sentences("Ragas measures faithfulness. The Core has four functions [9]."),
+        CHUNKS,
+        SETTINGS,
+    )
+
+    assert [c.supported for c in checks] == [True, True]
+    assert [c.citation_ns for c in checks] == [[], []]
+
+
+def test_threshold_is_configurable(fake_nli: FakeNLI) -> None:
+    strict = Settings(_env_file=None, verify_threshold=0.999)
+    (check,) = nli_check(split_sentences("The Core has four functions [1]."), CHUNKS, strict)
+
+    assert check.supported is (check.score >= 0.999)
+
+
+def test_nothing_to_check(fake_nli: FakeNLI) -> None:
+    assert nli_check([], CHUNKS, SETTINGS) == []
+    assert nli_check(split_sentences("A [1]."), [], SETTINGS) == []
+    assert fake_nli.batches == []
+
+
+def test_checkable_drops_lead_ins() -> None:
+    sentences = split_sentences("The functions are:\n1. Govern [1]")
+    assert [s.claim for s in checkable(sentences)] == ["Govern"]
+
+
+def test_entailment_probs_softmax() -> None:
+    probs = _entailment_probs([[0.0, 0.0, 0.0], [0.0, 1000.0, 0.0]], index=1)
+    assert probs[0] == pytest.approx(1 / 3)
+    assert probs[1] == pytest.approx(1.0)
+
+
+def test_missing_ml_extra_gives_install_hint(monkeypatch: pytest.MonkeyPatch) -> None:
+    verify._load_nli.cache_clear()
+    monkeypatch.setitem(sys.modules, "sentence_transformers", None)
+    try:
+        with pytest.raises(RuntimeError, match="uv sync --extra ml"):
+            verify._load_nli("any-model")
+    finally:
+        verify._load_nli.cache_clear()
+
+
+# --- real NLI model (needs `uv sync --extra ml`; downloads the model once) ---
+
+
+@pytest.mark.integration
+def test_real_nli_copied_sentence_supported_invented_not() -> None:
+    pytest.importorskip("sentence_transformers")
+    chunk = RetrievedChunk(
+        1,
+        1,
+        "rmf.pdf",
+        25,
+        0,
+        "The AI RMF Core provides outcomes and actions that enable dialogue, understanding, and "
+        "activities to manage AI risks. The Core is composed of four functions: GOVERN, MAP, "
+        "MEASURE, and MANAGE. Each of these high-level functions is broken down into categories "
+        "and subcategories.",
+    )
+    sentences = split_sentences(
+        "The Core is composed of four functions: GOVERN, MAP, MEASURE, and MANAGE [1]. "
+        "The AI RMF was written by the European Commission in 2015 [1]."
+    )
+
+    checks = nli_check(sentences, [chunk], Settings(_env_file=None))
+
+    assert checks[0].supported is True, checks[0]
+    assert checks[1].supported is False, checks[1]

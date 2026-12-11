@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     verify_mode: Literal["nli", "llm"] = "nli"
     verify_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     nli_model: str = "cross-encoder/nli-deberta-v3-base"
+    # Premises are scored in overlapping windows (plus the whole chunk), max wins: NLI models
+    # trained on short premises miss facts buried in a long chunk.
+    nli_window_chars: int = Field(default=600, gt=0)
+    nli_window_stride: int = Field(default=300, gt=0)
 
     @model_validator(mode="after")
     def _check_chunking(self) -> "Settings":
