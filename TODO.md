@@ -15,7 +15,7 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
   *Done when:* `uv sync` works and `pytest -q` runs (0 tests is fine).
 - [x] **1.2 Config.** `app/config.py` with pydantic-settings: `DATABASE_URL`, `OLLAMA_URL`, `LLM_MODEL`, `EMBED_MODEL`, `EMBED_DIM=1024`, `TOP_K=5`, `ABSTAIN_THRESHOLD=0.45`, `VERIFY_MODE=nli`, `VERIFY_THRESHOLD=0.5`, `NLI_MODEL`, `USE_RERANKER=false`, `RERANKER_MODEL`, chunk size/overlap. Write `.env.example`.
   *Done when:* a test loads settings with defaults and with env overrides.
-- [ ] **1.3 Database in Docker.** `docker-compose.yml` with only the `db` service (`pgvector/pgvector:pg16`, volume, port 5432, healthcheck).
+- [x] **1.3 Database in Docker.** `docker-compose.yml` with only the `db` service (`pgvector/pgvector:pg16`, volume, port 5432, healthcheck).
   *Done when:* `docker compose up -d db` is healthy.
 - [ ] **1.4 Schema.** `app/db.py`: `get_conn()`, `init_db()` running the SQL in PLAN §6 (idempotent).
   *Done when:* integration test creates tables twice without error; unit tests still pass without DB.
