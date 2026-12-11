@@ -26,7 +26,7 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
   *Done when:* test with a tiny generated 2-page PDF (create it in the test with `reportlab` or a fixture file) returns 2 pages with correct numbers.
 - [x] **2.2 Chunking.** `ingest.chunk_pages(pages, size, overlap) -> list[Chunk]` per PLAN §8 (never crosses pages).
   *Done when:* tests cover: short page = 1 chunk, long page = several chunks with overlap, page numbers kept.
-- [ ] **2.3 Embedding client.** `embeddings.embed(texts: list[str]) -> list[list[float]]` calling Ollama `/api/embed` in batches of 32, with retry and a clear error if Ollama is down.
+- [x] **2.3 Embedding client.** `embeddings.embed(texts: list[str]) -> list[list[float]]` calling Ollama `/api/embed` in batches of 32, with retry and a clear error if Ollama is down.
   *Done when:* unit test with mocked HTTP passes; integration test returns 1024-dim vectors.
 - [ ] **2.4 Index.** `index.add_document(path) -> DocumentInfo`: sha256 dedupe, insert document + chunks + embeddings in one transaction. Also `list_documents()`, `delete_document(id)`.
   *Done when:* integration test ingests a sample PDF, re-ingest is skipped, delete removes chunks.
