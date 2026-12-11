@@ -81,8 +81,10 @@ def split_sentences(answer: str) -> list[Sentence]:
     text = _TRAILING_MARKERS.sub(lambda m: f"{m.group(2)}{m.group(1)}", text)
     text = _DECIMAL.sub(_DOT, text)
     text = _LIST_NUMBER.sub(rf"\1{_DOT}\2", text)
+    text = _ACRONYM.sub(
+        lambda m: m.group(1).replace(".", _DOT), text
+    )  # first: "P.L." contains "p."
     text = _ABBREV.sub(lambda m: m.group(1).replace(".", _DOT), text)  # before initials: "U.S."
-    text = _ACRONYM.sub(lambda m: m.group(1).replace(".", _DOT), text)
     text = _INITIAL.sub(rf"\1{_DOT}", text)
 
     sentences: list[Sentence] = []
