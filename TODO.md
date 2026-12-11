@@ -46,7 +46,7 @@ Read `PLAN.md` first; it defines the architecture, schema, API and prompts.
 
 - [x] **4.1 LLM client.** `llm.chat(prompt) -> str` calling Ollama `/api/chat`, temperature 0, timeout, clear error.
   *Done when:* unit test with mocked HTTP.
-- [ ] **4.2 Prompt + citations.** `generate.build_prompt(question, chunks)` (PLAN §8) and `generate.parse_citations(answer, chunks)` mapping `[n]` → `{file_name, page, chunk_id, snippet}`; ignore out-of-range numbers.
+- [x] **4.2 Prompt + citations.** `generate.build_prompt(question, chunks)` (PLAN §8) and `generate.parse_citations(answer, chunks)` mapping `[n]` → `{file_name, page, chunk_id, snippet}`; ignore out-of-range numbers.
   *Done when:* tests for prompt format and citation parsing (including `[2][3]`, bad `[9]`).
 - [ ] **4.3 Abstain gate.** Low `best_cosine` → abstain without LLM call; `NOT_FOUND` from LLM → abstain.
   *Done when:* tests for both paths (LLM mock asserts it was not called in the first).
