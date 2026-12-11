@@ -233,13 +233,36 @@ def test_entailment_probs_softmax() -> None:
 
 
 def test_missing_ml_extra_gives_install_hint(monkeypatch: pytest.MonkeyPatch) -> None:
-    verify._load_nli.cache_clear()
     monkeypatch.setitem(sys.modules, "sentence_transformers", None)
-    try:
-        with pytest.raises(RuntimeError, match="uv sync --extra ml"):
-            verify._load_nli("any-model")
-    finally:
-        verify._load_nli.cache_clear()
+    with pytest.raises(RuntimeError, match="uv sync --extra ml"):
+        verify._load_nli("not-cached-model")
+    assert "not-cached-model" not in verify._nli_models
+
+
+def test_nli_model_loads_once_under_concurrency(monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+    import time
+
+    builds: list[str] = []
+
+    def slow_build(name: str):
+        builds.append(name)
+        time.sleep(0.05)
+        return object(), 1
+
+    monkeypatch.setattr("app.verify._build_nli", slow_build)
+    monkeypatch.setattr("app.verify._nli_models", {})
+    results = []
+    threads = [
+        threading.Thread(target=lambda: results.append(verify._load_nli("m"))) for _ in range(5)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert builds == ["m"]
+    assert len({id(r[0]) for r in results}) == 1
 
 
 # --- real NLI model (needs `uv sync --extra ml`; downloads the model once) ---

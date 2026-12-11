@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     nli_window_chars: int = Field(default=600, gt=0)
     nli_window_stride: int = Field(default=300, gt=0)
 
+    # API
+    max_upload_mb: int = Field(default=25, gt=0)
+    max_top_k: int = Field(default=20, gt=0)  # upper bound for top_k in /ask requests
+    warmup_models: bool = True  # load the NLI model in the background at API startup
+
     @model_validator(mode="after")
     def _check_chunking(self) -> "Settings":
         """Overlap must be smaller than the chunk, otherwise chunking never advances."""

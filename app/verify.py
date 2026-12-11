@@ -2,9 +2,9 @@
 
 import math
 import re
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from functools import lru_cache
 from typing import Any
 
 from app.config import Settings, get_settings
@@ -124,9 +124,24 @@ def premise_windows(text: str, size: int, stride: int) -> list[str]:
     return [*windows, text]
 
 
-@lru_cache(maxsize=2)
+_nli_models: dict[str, tuple[Any, int]] = {}
+_nli_lock = threading.Lock()
+
+
 def _load_nli(model_name: str) -> tuple[Any, int]:
-    """Load the NLI cross-encoder on CPU once; return it with the entailment label index."""
+    """Return the NLI model and its entailment label index, loading it once per process.
+
+    A lock (not lru_cache) guards the load: the API warm-up thread and the first request
+    may ask at the same time, and the model must not be loaded twice.
+    """
+    with _nli_lock:
+        if model_name not in _nli_models:
+            _nli_models[model_name] = _build_nli(model_name)
+        return _nli_models[model_name]
+
+
+def _build_nli(model_name: str) -> tuple[Any, int]:
+    """Load the NLI cross-encoder on CPU and find its entailment label."""
     try:
         from sentence_transformers import CrossEncoder
     except ImportError as exc:
