@@ -4,7 +4,7 @@ import pytest
 from pgvector import Vector
 
 from app import db
-from app.retrieve import vector_search
+from app.retrieve import keyword_search, keyword_terms, vector_search
 
 DIM = 3
 
@@ -52,3 +52,56 @@ def test_vector_search_orders_by_cosine(seeded_db: str) -> None:
 @pytest.mark.integration
 def test_vector_search_respects_k(seeded_db: str) -> None:
     assert len(vector_search([0.0, 1.0, 0.0], k=1, database_url=seeded_db)) == 1
+
+
+# --- keyword search ---
+
+
+def test_keyword_terms_drops_stopwords_and_punctuation() -> None:
+    assert keyword_terms("What are the four functions of the AI RMF core?") == [
+        "four",
+        "functions",
+        "ai",
+        "rmf",
+        "core",
+    ]
+
+
+def test_keyword_terms_turkish_and_hyphens() -> None:
+    assert keyword_terms("Self-RAG reflection tokens nelerdir?") == [
+        "self",
+        "rag",
+        "reflection",
+        "tokens",
+    ]
+
+
+def test_keyword_terms_cannot_inject_tsquery_syntax() -> None:
+    assert keyword_terms("risk' | !map & (govern) <-> core:*") == ["risk", "map", "govern", "core"]
+
+
+def test_keyword_terms_only_stopwords() -> None:
+    assert keyword_terms("What is it?") == []
+
+
+@pytest.mark.integration
+def test_keyword_search_ranks_matching_chunk_first(seeded_db: str) -> None:
+    hits = keyword_search(
+        "What are the four functions of the RMF core?", k=5, database_url=seeded_db
+    )
+
+    assert (hits[0].file_name, hits[0].page) == ("a.pdf", 1)
+    assert hits[0].keyword_score > 0
+    assert hits[0].cosine is None
+
+
+@pytest.mark.integration
+def test_keyword_search_matches_any_term(seeded_db: str) -> None:
+    hits = keyword_search("Ragas faithfulness nedir?", k=5, database_url=seeded_db)
+
+    assert [(h.file_name, h.page) for h in hits] == [("b.pdf", 1)]
+
+
+@pytest.mark.integration
+def test_keyword_search_no_terms_returns_nothing(seeded_db: str) -> None:
+    assert keyword_search("What is it?", k=5, database_url=seeded_db) == []
