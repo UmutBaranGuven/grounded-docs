@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from pgvector import Vector
 from pypdf import PdfReader
 
 from app.config import Settings, get_settings
@@ -95,7 +96,7 @@ def add_document(
                 "INSERT INTO chunks (document_id, page, chunk_index, content, embedding) "
                 "VALUES (%s, %s, %s, %s, %s)",
                 [
-                    (document_id, c.page, c.chunk_index, c.text, v)
+                    (document_id, c.page, c.chunk_index, c.text, Vector(v))
                     for c, v in zip(chunks, vectors, strict=True)
                 ],
             )

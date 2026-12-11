@@ -6,6 +6,7 @@ Unit tests run without Postgres; integration tests need `docker compose up -d db
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pgvector import Vector
 
 from app import db
 
@@ -88,7 +89,7 @@ def test_insert_generates_tsv_and_cascades(test_database_url: str) -> None:
         conn.execute(
             "INSERT INTO chunks (document_id, page, chunk_index, content, embedding) "
             "VALUES (%s, 1, 0, %s, %s)",
-            (doc_id, "Grounded answers cite pages", [0.1, 0.2, 0.3]),
+            (doc_id, "Grounded answers cite pages", Vector([0.1, 0.2, 0.3])),
         )
         hit = conn.execute(
             "SELECT count(*) FROM chunks WHERE tsv @@ plainto_tsquery('simple', 'cite')"
