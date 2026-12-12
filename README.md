@@ -2,7 +2,10 @@
 
 > Private PDF Q&A that cites its sources and tells you when it doesn't know. Runs 100% locally.
 
-![Demo: upload a PDF, get an answer with page citations, then an unanswerable question gets a refusal](docs/demo.gif)
+![Demo: three PDFs are indexed, a question gets a confirmed answer with page citations, a made-up answer is highlighted in red, and a question the PDFs don't cover gets a refusal](docs/demo.gif)
+
+*The red answer is a real hallucination: the paper gives 500 and 200 as output length limits, and the
+model presented them as a context window. Indexing and typing are sped up; answers run in real time.*
 
 ## Why
 
@@ -89,7 +92,8 @@ Get-ChildItem data/samples/*.pdf | ForEach-Object { curl.exe -s -F "file=@$($_.F
 for f in data/samples/*.pdf; do curl -s -F "file=@$f" http://127.0.0.1:8000/documents; done
 ```
 
-Then ask *"What are the four functions of the AI RMF Core?"*, and something the documents don't
+Then ask *"What are the four functions of the AI RMF Core?"*, something the model gets wrong, like
+*"What is the maximum context window of the Self-RAG models?"*, and something the documents don't
 cover, like *"What does the EU AI Act say about biometric identification?"*
 
 ### Use the API directly
