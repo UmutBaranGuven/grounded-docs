@@ -45,7 +45,7 @@ def test_answer_html_highlights_only_unsupported() -> None:
     marked = _marked(out)
     assert len(marked) == 1
     assert marked[0].startswith("Ragas was built by Google")
-    assert 'title="Not supported by the cited passages (score 0.01)"' in out
+    assert 'title="Not confirmed in the cited passages (score 0.01)"' in out
     assert '<sup class="gd-cite">[1]</sup>' in out
 
 
@@ -79,7 +79,7 @@ def test_answer_html_splits_comma_citations_and_keeps_newlines() -> None:
 def test_groundedness_badge_colors(score: float, color: str) -> None:
     label, got = groundedness_badge(score, [{"supported": True}, {"supported": False}])
     assert got == color
-    assert label.startswith(f"Groundedness {score:.0%}")
+    assert label == "1 of 2 sentences confirmed"
 
 
 def test_groundedness_badge_off() -> None:

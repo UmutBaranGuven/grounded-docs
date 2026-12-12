@@ -60,7 +60,7 @@ def answer_html(answer: str, sentences: Sequence[dict[str, Any]]) -> str:
     pos = 0
     for start, end, s in spans:
         parts.append(_cite_html(answer[pos:start]))
-        title = html.escape(f"Not supported by the cited passages (score {s.get('score', 0):.2f})")
+        title = html.escape(f"Not confirmed in the cited passages (score {s.get('score', 0):.2f})")
         parts.append(
             f'<mark class="gd-unsupported" title="{title}">{_cite_html(answer[start:end])}</mark>'
         )
@@ -72,15 +72,16 @@ def answer_html(answer: str, sentences: Sequence[dict[str, Any]]) -> str:
 def groundedness_badge(
     groundedness: float | None, sentences: Sequence[dict[str, Any]]
 ) -> tuple[str, str] | None:
-    """(label, color) for the groundedness badge, or None when verification was off."""
+    """(label, color) for the groundedness badge, or None when verification was off.
+
+    A count, not a percentage: "0%" on a one-sentence answer reads as "wrong", while the
+    check only says that the cited passages do not state the sentence outright.
+    """
     if groundedness is None:
         return None
     supported = sum(1 for s in sentences if s.get("supported"))
     color = "green" if groundedness >= 0.8 else "orange" if groundedness >= 0.5 else "red"
-    return (
-        f"Groundedness {groundedness:.0%} ({supported}/{len(sentences)} sentences supported)",
-        color,
-    )
+    return f"{supported} of {len(sentences)} sentences confirmed", color
 
 
 def citation_label(citation: dict[str, Any]) -> str:

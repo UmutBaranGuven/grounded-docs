@@ -16,7 +16,7 @@ anywhere, and for answers someone has to check:
 - **Honest about gaps.** If retrieval finds nothing close enough, or the model says the passages
   don't contain the answer, you get *"I couldn't find this in the uploaded documents."* instead of a guess.
 - **Flags hallucinations.** An NLI model checks every answer sentence against the passages it cites
-  and highlights the unsupported ones in red, with a groundedness score per answer.
+  and highlights the ones it cannot confirm in red. A highlight means "check the source", not "wrong".
 
 ## Features
 
@@ -73,6 +73,10 @@ Then open <http://localhost:8501>, upload a PDF from the sidebar and ask a quest
 **First start.** The build takes a few minutes, and the API downloads the NLI model (~700 MB) once
 into a Docker volume, so the first groundedness check waits for it. After that the stack starts in
 seconds. Disk: ~3 GB of images, ~6 GB of Ollama models.
+
+**First question.** Make sure Ollama is running. It loads the models into memory on first use, so
+the first answer can take a minute or more right after a reboot. Ollama also unloads idle models
+(after 5 minutes by default), so a question after a break is slower too.
 
 **Try it on the sample documents.** [`data/samples/`](data/samples/SOURCES.md) has three public PDFs
 (the NIST AI Risk Management Framework, the Self-RAG and Ragas papers). Upload them in the UI, or:

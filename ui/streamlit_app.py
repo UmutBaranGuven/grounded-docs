@@ -141,7 +141,10 @@ def show_answer(result: dict[str, Any]) -> None:
         label, color = badge
         st.badge(label, color=color)
     if any(not s["supported"] for s in result["sentences"]):
-        st.caption("Highlighted sentences are not supported by the passages they cite.")
+        st.caption(
+            "The check could not confirm the highlighted sentences in the cited passages. "
+            "Open the sources to verify them."
+        )
 
     for citation in result["citations"]:
         with st.expander(citation_label(citation)):
